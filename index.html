@@ -1,0 +1,613 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body><title>Solfa Steps</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Figtree:wght@400;600&display=swap">
+<style>
+/* Layout: full-bleed camera stage, canvas game layer on top, pitch lane strip on the left, floating HUD chips. Single dark "night stage" look by choice. */
+:root {
+  --ink: #fbf7ff;
+  --dim: #c9c0dc;
+  --glass: rgba(22, 14, 40, .62);
+  --glass-strong: rgba(22, 14, 40, .86);
+  --line: rgba(255, 255, 255, .18);
+  --sun: #ffc93c;      /* target / hold */
+  --mint: #4be3b0;     /* in tune */
+  --coral: #ff6f7d;    /* off */
+  --violet: #8f6bff;   /* accent */
+  --bg: #1a1030;
+  --display: "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
+  --body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); overflow: hidden; touch-action: none; }
+#stage { position: fixed; inset: 0; overflow: hidden; background: radial-gradient(120% 80% at 50% 0%, #3a2370 0%, #1a1030 60%, #0d0820 100%); }
+#cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); filter: saturate(1.05) brightness(.82); }
+#cam.rear { transform: none; }
+#fx { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+.hud { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+  padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); pointer-events: none; }
+.chip { pointer-events: auto; background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line); border-radius: 16px; padding: 8px 12px; }
+.target { display: flex; flex-direction: column; min-width: 0; }
+.target .lbl { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.target .syl { font-family: var(--display); font-weight: 800; font-size: 30px; line-height: 1; color: var(--sun); }
+.target .note { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+button { font: 600 14px var(--body); color: var(--ink); background: var(--glass); border: 1px solid var(--line); border-radius: 999px; padding: 9px 14px; cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+button.primary { background: var(--sun); color: #2a1a00; border-color: transparent; font-family: var(--display); font-weight: 800; font-size: 20px; padding: 10px 26px; }
+button.ghost { background: transparent; }
+.readout { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); right: max(12px, env(safe-area-inset-right, 0px));
+  font-variant-numeric: tabular-nums; font-size: 13px; color: var(--dim); }
+.readout b { color: var(--ink); font-size: 16px; }
+
+.panel-wrap { position: absolute; inset: 0; display: grid; place-items: center; overflow-y: auto; background: rgba(13, 8, 32, .55);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px; }
+.panel { width: min(440px, 100%); background: var(--glass-strong); border: 1px solid var(--line); border-radius: 24px; padding: 22px 20px; display: grid; gap: 16px;
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.panel h1 { font-family: var(--display); font-weight: 800; font-size: 40px; line-height: .95; margin: 0; text-wrap: balance; }
+.panel h1 span { color: var(--sun); }
+.panel p { margin: 0; color: var(--dim); line-height: 1.45; font-size: 15px; }
+.solfa { font-family: var(--display); font-weight: 600; font-size: 17px; letter-spacing: .04em; color: var(--ink); display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.solfa i { font-style: normal; color: var(--dim); }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+label.f { display: grid; gap: 5px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+select { font: 600 16px var(--body); color: var(--ink); background: rgba(255,255,255,.08); border: 1px solid var(--line); border-radius: 12px; padding: 10px; width: 100%; }
+select option { background: #241845; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: rgba(255,255,255,.06); border-radius: 14px; padding: 4px; }
+.seg button { border: 0; background: transparent; border-radius: 10px; padding: 8px 4px; backdrop-filter: none; }
+.seg button[aria-pressed="true"] { background: var(--violet); }
+.check { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); }
+.check input { width: 20px; height: 20px; accent-color: var(--violet); }
+.check small { color: var(--dim); display: block; font-size: 13px; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.msg { font-size: 14px; color: var(--sun); min-height: 1em; }
+.voice { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.voice span { font-size: 14px; color: var(--dim); }
+.big { font-family: var(--display); font-weight: 800; font-size: 56px; color: var(--sun); line-height: 1; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div id="stage">
+  <video id="cam" playsinline muted autoplay hidden></video>
+  <canvas id="fx"></canvas>
+
+  <div class="hud" id="hud" hidden>
+    <div class="chip target" aria-live="polite">
+      <span class="lbl">Sing</span>
+      <span class="syl" id="tSyl">do</span>
+      <span class="note" id="tNote">C4 · 262 Hz</span>
+    </div>
+    <div class="btns">
+      <button id="hear" type="button">Hear note</button>
+      <button id="restart" type="button">Restart</button>
+      <button id="settings" type="button">Settings</button>
+    </div>
+  </div>
+  <div class="readout" id="readout" hidden>You: <b id="you">–</b> <span id="cents"></span></div>
+
+  <div class="panel-wrap" id="setup">
+    <form class="panel" id="setupForm">
+      <h1>Solfa <span>Steps</span></h1>
+      <p>Help Pip hop up the stepping stones. Each stone only lets Pip across when you sing its note in tune and hold it for a moment.</p>
+      <div class="solfa" aria-label="the scale"><span>do</span><i>·</i><span>re</span><i>·</i><span>mi</span><i>·</i><span>fa</span><i>·</i><span>so</span><i>·</i><span>la</span><i>·</i><span>ti</span><i>·</i><span>do</span></div>
+      <div class="row">
+        <label class="f">Key (do =)
+          <select id="key"></select>
+        </label>
+        <label class="f">Octave
+          <select id="oct">
+            <option value="2">2 (very low)</option>
+            <option value="3">3 (low voice)</option>
+            <option value="4" selected>4 (high voice)</option>
+            <option value="5">5 (very high)</option>
+          </select>
+        </label>
+      </div>
+      <div class="voice">
+        <button type="button" id="findVoice">Set do from my voice</button>
+        <span id="findMsg">Sing a comfortable low note for 1 second.</span>
+      </div>
+      <label class="f">How strict
+        <div class="seg" id="tol" role="group" aria-label="Tolerance">
+          <button type="button" data-c="50" aria-pressed="false">Relaxed ±50¢</button>
+          <button type="button" data-c="30" aria-pressed="true">Normal ±30¢</button>
+          <button type="button" data-c="15" aria-pressed="false">Perfect ±15¢</button>
+        </div>
+      </label>
+      <label class="check"><input type="checkbox" id="anyOct" checked><span>Accept any octave<small>Count the right note even if you sing it higher or lower.</small></span></label>
+      <label class="check"><input type="checkbox" id="useCam" checked><span>Camera background<small>Shows you behind the stones. Off uses a night sky.</small></span></label>
+      <div class="actions">
+        <button class="primary" type="submit" id="start">Start singing</button>
+        <button class="ghost" type="button" id="touchMode">Play without mic</button>
+      </div>
+      <div class="msg" id="msg" role="status"></div>
+    </form>
+  </div>
+
+  <div class="panel-wrap" id="done" hidden>
+    <div class="panel">
+      <h1>Top of the <span>scale!</span></h1>
+      <p>You sang do re mi fa so la ti do and Pip made it across.</p>
+      <div><div class="big" id="time">0.0s</div><p id="timeSub">total time</p></div>
+      <div class="actions">
+        <button class="primary" type="button" id="again">Sing again</button>
+        <button type="button" id="keyUp">Next key up</button>
+        <button type="button" id="keyDown">Key down</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const NAMES = ["C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B"];
+const SYL = ["do","re","mi","fa","so","la","ti","do"];
+const STEPS = [0,2,4,5,7,9,11,12];
+const HOLD = 0.55;            // seconds to hold a note
+const store = { get(k){ try { return localStorage.getItem(k); } catch { return null; } }, set(k,v){ try { localStorage.setItem(k,v); } catch {} } };
+
+// ---------- settings ----------
+const keySel = $("key");
+NAMES.forEach((n,i) => { const o = document.createElement("option"); o.value = i; o.textContent = n; keySel.appendChild(o); });
+const S = { key: 0, oct: 4, tol: 30, anyOct: true, cam: true };
+try { Object.assign(S, JSON.parse(store.get("solfa-settings") || "{}")); } catch {}
+function syncForm() {
+  keySel.value = S.key; $("oct").value = S.oct; $("anyOct").checked = S.anyOct; $("useCam").checked = S.cam;
+  [...$("tol").children].forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.c === S.tol)));
+}
+function readForm() {
+  S.key = +keySel.value; S.oct = +$("oct").value; S.anyOct = $("anyOct").checked; S.cam = $("useCam").checked;
+  store.set("solfa-settings", JSON.stringify(S));
+}
+syncForm();
+$("tol").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; S.tol = +b.dataset.c; syncForm(); });
+const rootMidi = () => S.key + 12 * (S.oct + 1);
+const midiName = m => NAMES[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
+const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
+
+// ---------- audio / pitch ----------
+let actx = null, analyser = null, micStream = null, buf = null;
+let pitchMidi = null;          // smoothed detected pitch (midi float) or null
+const recent = [];
+let muteUntil = 0;
+
+async function ensureCtx() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === "suspended") await actx.resume();
+  return actx;
+}
+async function startMic() {
+  if (micStream) return true;
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("nomedia");
+  await ensureCtx();
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  const src = actx.createMediaStreamSource(micStream);
+  analyser = actx.createAnalyser();
+  analyser.fftSize = 2048;
+  src.connect(analyser);
+  buf = new Float32Array(analyser.fftSize);
+  return true;
+}
+
+// YIN pitch detector. Returns {hz, clarity} or null.
+function yin(x, sr) {
+  const W = 1024;
+  const tauMin = Math.max(2, Math.floor(sr / 1200));
+  const tauMax = Math.min(x.length - W - 1, Math.ceil(sr / 60));
+  let rms = 0; for (let i = 0; i < W; i++) rms += x[i] * x[i];
+  rms = Math.sqrt(rms / W);
+  if (rms < 0.008) return null;
+  const d = new Float32Array(tauMax + 1);
+  for (let t = 1; t <= tauMax; t++) {
+    let s = 0;
+    for (let j = 0; j < W; j++) { const v = x[j] - x[j + t]; s += v * v; }
+    d[t] = s;
+  }
+  // cumulative mean normalised difference
+  let run = 0; d[0] = 1;
+  for (let t = 1; t <= tauMax; t++) { run += d[t]; d[t] = run ? d[t] * t / run : 1; }
+  let tau = -1;
+  for (let t = tauMin; t <= tauMax; t++) {
+    if (d[t] < 0.15) { while (t + 1 <= tauMax && d[t + 1] < d[t]) t++; tau = t; break; }
+  }
+  if (tau < 0) return null;
+  const a = d[tau - 1], b = d[tau], c = tau + 1 <= tauMax ? d[tau + 1] : b;
+  const den = a + c - 2 * b;
+  const shift = den ? (a - c) / (2 * den) : 0;
+  return { hz: sr / (tau + shift), clarity: 1 - b, rms };
+}
+window.__yin = yin; // for testing
+
+let lastAnalyse = 0;
+function analyse(now, force) {
+  if (!analyser || (!force && now - lastAnalyse < 30)) return;
+  lastAnalyse = now;
+  if (now < muteUntil) { pitchMidi = null; recent.length = 0; return; }
+  analyser.getFloatTimeDomainData(buf);
+  const r = yin(buf, actx.sampleRate);
+  if (!r || r.hz < 60 || r.hz > 1200) { recent.length = 0; pitchMidi = null; return; }
+  const m = 69 + 12 * Math.log2(r.hz / 440);
+  recent.push(m); if (recent.length > 5) recent.shift();
+  const sorted = [...recent].sort((p, q) => p - q);
+  const med = sorted[sorted.length >> 1];
+  pitchMidi = pitchMidi == null || Math.abs(pitchMidi - med) > 1 ? med : pitchMidi + (med - pitchMidi) * 0.45;
+}
+
+function playTone(midi, dur = 0.9) {
+  ensureCtx().then(() => {
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain(), o2 = actx.createOscillator(), g2 = actx.createGain();
+    o.type = "triangle"; o.frequency.value = midiHz(midi);
+    o2.type = "sine"; o2.frequency.value = midiHz(midi) * 2; g2.gain.value = 0.15;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.35, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); o2.connect(g2); g2.connect(g); g.connect(actx.destination);
+    o.start(t); o2.start(t); o.stop(t + dur); o2.stop(t + dur);
+    muteUntil = performance.now() + dur * 1000 + 120;
+  });
+}
+function chime(midi) {
+  ensureCtx().then(() => {
+    const t = actx.currentTime;
+    [0, 7, 12].forEach((iv, k) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = "sine"; o.frequency.value = midiHz(midi + 12 + iv);
+      g.gain.setValueAtTime(0, t + k * 0.04); g.gain.linearRampToValueAtTime(0.08, t + k * 0.04 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5 + k * 0.04);
+      o.connect(g); g.connect(actx.destination); o.start(t + k * 0.04); o.stop(t + 0.6 + k * 0.04);
+    });
+    muteUntil = Math.max(muteUntil, performance.now() + 380);
+  });
+}
+
+// ---------- camera ----------
+let camStream = null;
+async function startCam() {
+  const v = $("cam");
+  if (!S.cam) { stopCam(); return; }
+  if (camStream) { v.hidden = false; return; }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
+    v.srcObject = camStream; v.hidden = false; await v.play().catch(() => {});
+  } catch { v.hidden = true; camStream = null; }
+}
+function stopCam() { if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; $("cam").hidden = true; }
+
+// ---------- game state ----------
+const G = { running: false, step: 0, hold: 0, t0: 0, touch: false, touchMidi: null, hop: null, pipStone: -1, done: false, particles: [], wob: 0, sparks: [] };
+function targetMidi() { return rootMidi() + STEPS[Math.min(G.step, 7)]; }
+function updateTargetHud() {
+  const m = targetMidi();
+  $("tSyl").textContent = SYL[G.step];
+  $("tNote").textContent = `${midiName(m)} · ${Math.round(midiHz(m))} Hz`;
+}
+function resetGame() {
+  G.step = 0; G.hold = 0; G.t0 = performance.now(); G.hop = null; G.pipStone = -1; G.done = false; G.particles = [];
+  $("done").hidden = true; updateTargetHud();
+}
+
+// ---------- canvas ----------
+const cv = $("fx"), ctx = cv.getContext("2d");
+let W = 0, H = 0, dpr = 1;
+function resize() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener("resize", resize); resize();
+
+function layout() {
+  const safeT = W < 520 ? 124 : 104, safeB = 56;
+  const meterW = Math.min(96, Math.max(64, W * 0.16));
+  const mx = Math.max(10, 0), my0 = safeT, my1 = H - safeB;
+  const gx0 = mx + meterW + 26, gx1 = W - 34;
+  const narrow = W < 520;
+  const span = gx1 - gx0 - 60;
+  const stones = STEPS.map((_, i) => {
+    const f = i / 7;
+    const y = my1 - 40 - f * (my1 - my0 - 90);
+    const x = narrow ? gx0 + 30 + (i % 2 ? 0.62 : 0.12) * span + f * 0.26 * span : gx0 + 110 + f * (span - 80);
+    return { x, y };
+  });
+  const ground = { x: narrow ? gx0 + 30 : gx0 + 30, y: my1 + 6 };
+  return { mx, meterW, my0, my1, stones, ground };
+}
+// pitch → y on the meter; range spans root-2 .. root+14 semitones
+function pitchY(L, semis) { return L.my1 - ((semis + 2) / 16) * (L.my1 - L.my0); }
+
+const trail = []; // {t, semis}
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+
+function drawMeter(L, now, semisNow, inTune) {
+  const { mx, meterW, my0, my1 } = L;
+  rr(mx, my0 - 12, meterW, my1 - my0 + 24, 16);
+  ctx.fillStyle = "rgba(18,10,36,.55)"; ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.14)"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.save(); ctx.beginPath(); ctx.rect(mx, my0 - 12, meterW, my1 - my0 + 24); ctx.clip();
+  // lanes
+  STEPS.forEach((s, i) => {
+    const y = pitchY(L, s), isT = i === G.step && !G.done;
+    const tolPx = (S.tol / 100) * ((my1 - my0) / 16);
+    if (isT) { ctx.fillStyle = "rgba(255,201,60,.22)"; ctx.fillRect(mx, y - tolPx, meterW, tolPx * 2); }
+    ctx.strokeStyle = isT ? "#ffc93c" : i < G.step ? "rgba(75,227,176,.55)" : "rgba(255,255,255,.22)";
+    ctx.lineWidth = isT ? 2 : 1; ctx.setLineDash(isT ? [] : [3, 4]);
+    ctx.beginPath(); ctx.moveTo(mx + 30, y); ctx.lineTo(mx + meterW, y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = isT ? "#ffc93c" : i < G.step ? "#4be3b0" : "rgba(255,255,255,.7)";
+    ctx.font = `${isT ? 800 : 600} ${isT ? 15 : 12}px "Baloo 2", system-ui`;
+    ctx.textBaseline = "middle"; ctx.textAlign = "left";
+    ctx.fillText(SYL[i], mx + 6, y + 1);
+  });
+  // trail (scrolls left over 2.5 s)
+  const span = 2500, x0 = mx + 30, x1 = mx + meterW - 12;
+  while (trail.length && now - trail[0].t > span) trail.shift();
+  ctx.lineWidth = 2.5; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(255,255,255,.55)";
+  let started = false;
+  for (const p of trail) {
+    if (p.semis == null) { if (started) ctx.stroke(); started = false; continue; }
+    const x = x1 - ((now - p.t) / span) * (x1 - x0), y = pitchY(L, p.semis);
+    if (!started) { ctx.beginPath(); ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+  }
+  if (started) ctx.stroke();
+  ctx.restore();
+  // marker
+  if (semisNow != null) {
+    const y = Math.max(my0 - 8, Math.min(my1 + 8, pitchY(L, semisNow)));
+    const col = inTune ? "#4be3b0" : "#ff6f7d";
+    ctx.shadowColor = col; ctx.shadowBlur = 16;
+    ctx.beginPath(); ctx.arc(x1, y, 9, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.moveTo(x1 + 12, y); ctx.lineTo(x1 + 22, y - 7); ctx.lineTo(x1 + 22, y + 7); ctx.closePath(); ctx.fill();
+  }
+}
+
+function drawStone(s, i, now, L) {
+  const isT = i === G.step && !G.done, passed = i < G.step || G.done;
+  const bob = Math.sin(now / 700 + i * 0.9) * 3;
+  const x = s.x, y = s.y + bob, w = 74, h = 22;
+  // glow under target
+  if (isT) {
+    const g = ctx.createRadialGradient(x, y, 4, x, y, 70);
+    g.addColorStop(0, "rgba(255,201,60,.45)"); g.addColorStop(1, "rgba(255,201,60,0)");
+    ctx.fillStyle = g; ctx.fillRect(x - 80, y - 80, 160, 160);
+  }
+  // underside
+  ctx.beginPath(); ctx.ellipse(x, y + 6, w / 2, h / 2 + 4, 0, 0, Math.PI * 2);
+  ctx.fillStyle = passed ? "#2c8d73" : isT ? "#b9832a" : "#4a3a72"; ctx.fill();
+  // top
+  ctx.beginPath(); ctx.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2);
+  ctx.fillStyle = passed ? "#4be3b0" : isT ? "#ffc93c" : "#7b68b5"; ctx.fill();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.stroke();
+  // label
+  ctx.font = '800 18px "Baloo 2", system-ui'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = passed || isT ? "#1d1233" : "#f2ecff";
+  ctx.fillText(SYL[i], x, y + 1);
+  ctx.font = '600 11px Figtree, system-ui';
+  ctx.fillStyle = "rgba(255,255,255,.8)";
+  ctx.fillText(midiName(rootMidi() + STEPS[i]), x, y + 30);
+  // hold ring
+  if (isT && G.hold > 0) {
+    ctx.beginPath(); ctx.arc(x, y - 44, 15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, G.hold / HOLD));
+    ctx.strokeStyle = "#4be3b0"; ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.stroke();
+  }
+}
+
+function drawPip(x, y, now, mood, squash) {
+  // Pip: a round lantern-seed creature with a leaf sprout
+  const bounce = mood === "idle" ? Math.sin(now / 260) * 1.5 : 0;
+  const sx = 1 + (squash || 0) * 0.25, sy = 1 - (squash || 0) * 0.25;
+  ctx.save(); ctx.translate(x, y - 22 + bounce); ctx.scale(sx, sy);
+  // shadow-glow
+  ctx.shadowColor = "rgba(255,180,90,.8)"; ctx.shadowBlur = 18;
+  ctx.beginPath(); ctx.ellipse(0, 0, 19, 18, 0, 0, Math.PI * 2);
+  const g = ctx.createRadialGradient(-6, -8, 2, 0, 0, 22);
+  g.addColorStop(0, "#fff3c4"); g.addColorStop(0.55, "#ffb347"); g.addColorStop(1, "#f0783c");
+  ctx.fillStyle = g; ctx.fill(); ctx.shadowBlur = 0;
+  // sprout
+  ctx.strokeStyle = "#3fbf8a"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(0, -17); ctx.quadraticCurveTo(2, -26, 0, -30); ctx.stroke();
+  ctx.fillStyle = "#4be3b0"; ctx.beginPath(); ctx.ellipse(6, -29, 7, 3.5, -0.5, 0, Math.PI * 2); ctx.fill();
+  // eyes
+  const blink = (Math.floor(now / 2600) % 3 === 0 && (now % 2600) < 120);
+  ctx.fillStyle = "#2a1530";
+  if (blink) { ctx.fillRect(-9, -3, 6, 2); ctx.fillRect(3, -3, 6, 2); }
+  else { ctx.beginPath(); ctx.arc(-6, -2, 3.2, 0, 7); ctx.arc(6, -2, 3.2, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(-5, -3, 1.1, 0, 7); ctx.arc(7, -3, 1.1, 0, 7); ctx.fill(); }
+  // mouth: open "o" when singing in tune, flat otherwise
+  ctx.fillStyle = "#2a1530";
+  if (mood === "sing") { ctx.beginPath(); ctx.ellipse(0, 7, 3.5, 4.5, 0, 0, 7); ctx.fill(); }
+  else if (mood === "happy") { ctx.beginPath(); ctx.arc(0, 5, 5, 0.15, Math.PI - 0.15); ctx.strokeStyle = "#2a1530"; ctx.lineWidth = 2; ctx.stroke(); }
+  else { ctx.fillRect(-3, 6, 6, 2); }
+  // cheeks
+  ctx.fillStyle = "rgba(255,110,125,.55)"; ctx.beginPath(); ctx.arc(-12, 4, 3, 0, 7); ctx.arc(12, 4, 3, 0, 7); ctx.fill();
+  // feet
+  ctx.fillStyle = "#d9603a"; ctx.beginPath(); ctx.ellipse(-7, 18, 5, 3, 0, 0, 7); ctx.ellipse(7, 18, 5, 3, 0, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+function burst(x, y, n, colors) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 80 + Math.random() * 220;
+    G.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, life: 1, c: colors[i % colors.length], r: 2 + Math.random() * 3 });
+  }
+}
+
+function pipPos(L, idx) { return idx < 0 ? { x: L.ground.x, y: L.ground.y } : { x: L.stones[idx].x, y: L.stones[idx].y - 8 }; }
+
+function advance(L) {
+  const from = G.pipStone, to = G.step;
+  chime(targetMidi());
+  const p = pipPos(L, to);
+  burst(p.x, p.y - 10, 18, ["#ffc93c", "#4be3b0", "#fff"]);
+  G.hop = { from, to, t: 0 };
+  G.step++; G.hold = 0; recent.length = 0;
+  if (G.step >= 8) {
+    G.done = true;
+    const secs = (performance.now() - G.t0) / 1000;
+    setTimeout(() => {
+      $("time").textContent = secs.toFixed(1) + "s";
+      $("timeSub").textContent = `total time in ${midiName(rootMidi())} major`;
+      $("done").hidden = false;
+      const best = +store.get("solfa-best-" + S.tol) || 0;
+      if (!best || secs < best) { store.set("solfa-best-" + S.tol, secs.toFixed(1)); $("timeSub").textContent += " · new best"; }
+      else $("timeSub").textContent += ` · best ${best.toFixed(1)}s`;
+    }, 900);
+    setTimeout(() => { const L2 = layout(); for (let k = 0; k < 4; k++) burst(L2.stones[7].x, L2.stones[7].y - 30, 30, ["#ffc93c", "#4be3b0", "#ff6f7d", "#8f6bff", "#fff"]); }, 450);
+  } else updateTargetHud();
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  ctx.clearRect(0, 0, W, H);
+  if (!$("cam").hidden) { ctx.fillStyle = "rgba(20,10,45,.18)"; ctx.fillRect(0, 0, W, H); }
+  else drawSky(now);
+  const L = layout();
+
+  analyse(now);
+  const raw = G.touch ? G.touchMidi : pitchMidi;
+  let semis = null, cents = null, inTune = false;
+  if (raw != null && G.running) {
+    let m = raw;
+    const tgt = targetMidi();
+    if (S.anyOct) m += 12 * Math.round((tgt - m) / 12);
+    semis = m - rootMidi();
+    cents = (m - tgt) * 100;
+    inTune = !G.done && Math.abs(cents) <= S.tol;
+  }
+  trail.push({ t: now, semis });
+
+  if (G.running && !G.done && !G.hop) {
+    if (inTune) G.hold += dt; else G.hold = Math.max(0, G.hold - dt * 1.5);
+    if (inTune && Math.random() < 0.5) { const p = pipPos(L, G.pipStone); G.sparks.push({ x: p.x + (Math.random() - .5) * 30, y: p.y - 40, life: 1 }); }
+    if (G.hold >= HOLD) advance(L);
+  }
+
+  // path dots between stones
+  ctx.fillStyle = "rgba(255,255,255,.25)";
+  for (let i = 0; i < 7; i++) {
+    const a = L.stones[i], b = L.stones[i + 1];
+    for (let k = 1; k < 5; k++) { const f = k / 5; ctx.beginPath(); ctx.arc(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f - Math.sin(f * Math.PI) * 26, 1.6, 0, 7); ctx.fill(); }
+  }
+  // ground ledge
+  ctx.fillStyle = "rgba(123,104,181,.55)"; rr(L.ground.x - 40, L.ground.y + 6, 80, 10, 5); ctx.fill();
+
+  L.stones.forEach((s, i) => drawStone(s, i, now, L));
+
+  // Pip
+  let px, py, mood = G.done ? "happy" : inTune ? "sing" : "idle", squash = 0;
+  if (G.hop) {
+    G.hop.t += dt / 0.55;
+    const a = pipPos(L, G.hop.from), b = pipPos(L, G.hop.to), f = Math.min(1, G.hop.t);
+    const e = f < .5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
+    px = a.x + (b.x - a.x) * e; py = a.y + (b.y - a.y) * e - Math.sin(f * Math.PI) * 70;
+    squash = f > .85 ? (1 - f) * 4 : f < .12 ? -0.3 : -0.15;
+    mood = "happy";
+    if (f >= 1) { G.pipStone = G.hop.to; G.hop = null; }
+  } else {
+    const p = pipPos(L, G.pipStone); px = p.x; py = p.y + Math.sin(now / 700 + Math.max(0, G.pipStone) * 0.9) * (G.pipStone >= 0 ? 3 : 0);
+    if (!inTune && G.running && !G.done && raw != null) { px += Math.sin(now / 45) * 1.5; }
+  }
+  drawPip(px, py, now, mood, squash);
+
+  // sparks & particles
+  G.sparks = G.sparks.filter(s => (s.life -= dt * 1.6) > 0);
+  for (const s of G.sparks) { s.y -= dt * 40; ctx.fillStyle = `rgba(75,227,176,${s.life})`; ctx.font = '700 14px "Baloo 2", system-ui'; ctx.fillText("♪", s.x, s.y); }
+  G.particles = G.particles.filter(p => (p.life -= dt * 0.9) > 0);
+  for (const p of G.particles) { p.vy += 380 * dt; p.x += p.vx * dt; p.y += p.vy * dt; ctx.globalAlpha = p.life; ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, p.r, p.r * 1.6); }
+  ctx.globalAlpha = 1;
+
+  drawMeter(L, now, semis, inTune);
+
+  // readout
+  if (G.running) {
+    if (raw == null) { $("you").textContent = "–"; $("cents").textContent = G.touch ? "drag up or down" : "sing…"; }
+    else {
+      $("you").textContent = midiName(raw);
+      const c = Math.round(cents);
+      $("cents").textContent = G.done ? "" : (c === 0 ? "spot on" : (c > 0 ? `${c}¢ sharp` : `${-c}¢ flat`));
+      $("cents").style.color = inTune ? "#4be3b0" : "#ff6f7d";
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+const stars = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random() * 0.7, r: Math.random() * 1.4 + .3, p: Math.random() * 6 }));
+function drawSky(now) {
+  for (const s of stars) { ctx.globalAlpha = .4 + .4 * Math.sin(now / 900 + s.p); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1;
+}
+requestAnimationFrame(frame);
+
+// ---------- touch mode: drag to set pitch ----------
+function touchPitch(e) {
+  if (!G.touch || !G.running) return;
+  const L = layout();
+  const y = e.clientY - cv.getBoundingClientRect().top;
+  const semis = ((L.my1 - y) / (L.my1 - L.my0)) * 16 - 2;
+  G.touchMidi = rootMidi() + semis;
+}
+cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); touchPitch(e); });
+cv.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") touchPitch(e); });
+cv.addEventListener("pointerup", () => { G.touchMidi = null; });
+cv.addEventListener("pointercancel", () => { G.touchMidi = null; });
+
+// ---------- flow ----------
+function begin(touch) {
+  readForm();
+  G.touch = touch; G.running = true;
+  $("setup").hidden = true; $("hud").hidden = false; $("readout").hidden = false;
+  resetGame();
+  startCam();
+  try { navigator.wakeLock?.request("screen").catch(() => {}); } catch {}
+}
+$("setupForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("msg").textContent = "Asking for the microphone…";
+  try { await startMic(); $("msg").textContent = ""; begin(false); playTone(rootMidi()); }
+  catch (err) {
+    $("msg").textContent = err?.name === "NotAllowedError"
+      ? "The microphone is blocked here. Allow it in your browser's site settings, or open the game as a standalone file. You can still play by dragging."
+      : "No microphone is available here. Open the game as a standalone file to sing, or play by dragging.";
+  }
+});
+$("touchMode").addEventListener("click", () => { ensureCtx(); begin(true); });
+$("hear").addEventListener("click", () => playTone(targetMidi()));
+$("restart").addEventListener("click", () => { resetGame(); });
+$("settings").addEventListener("click", () => { G.running = false; $("setup").hidden = false; $("hud").hidden = true; $("readout").hidden = true; $("done").hidden = true; syncForm(); });
+$("again").addEventListener("click", () => { resetGame(); playTone(rootMidi()); });
+function shiftKey(d) {
+  let m = rootMidi() + d; S.key = ((m % 12) + 12) % 12; S.oct = Math.floor(m / 12) - 1; S.oct = Math.max(2, Math.min(5, S.oct));
+  store.set("solfa-settings", JSON.stringify(S)); syncForm(); resetGame(); playTone(rootMidi());
+}
+$("keyUp").addEventListener("click", () => shiftKey(1));
+$("keyDown").addEventListener("click", () => shiftKey(-1));
+
+// Set do from the singer's voice
+$("findVoice").addEventListener("click", async () => {
+  const msg = $("findMsg");
+  try { await startMic(); } catch { msg.textContent = "The microphone isn't available here."; return; }
+  msg.textContent = "Listening… hold a comfortable low note.";
+  const got = []; const t0 = performance.now();
+  const iv = setInterval(() => {
+    muteUntil = 0; analyse(performance.now(), true);
+    if (pitchMidi != null) got.push(pitchMidi);
+    if (got.length >= 25 || performance.now() - t0 > 5000) {
+      clearInterval(iv);
+      if (got.length < 10) { msg.textContent = "I couldn't hear a steady note. Try again a bit louder."; return; }
+      got.sort((a, b) => a - b);
+      const m = Math.round(got[got.length >> 1]);
+      S.key = ((m % 12) + 12) % 12; S.oct = Math.max(2, Math.min(5, Math.floor(m / 12) - 1));
+      syncForm(); readForm();
+      msg.textContent = `Got it: do = ${midiName(m)}.`;
+      playTone(m);
+    }
+  }, 40);
+});
+})();
+</script>
+</body></html>
